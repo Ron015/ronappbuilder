@@ -15,6 +15,10 @@ on:
         required: false
         default: ''
 
+env:
+  # Gradle aur R8 minification ke liye JVM memory boost
+  GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g -XX:+UseParallelGC -Dfile.encoding=UTF-8"
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -28,11 +32,19 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Setup Gradle with Smart Caching
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-root-directory: android-template
+          cache-read-only: false
 
-      - name: Install Python Pillow for Icon Processing
-        run: pip install Pillow
+      - name: Install Python Pillow (with Pip Cache)
+        uses: actions/cache@v4
+        id: pip-cache
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-pillow
+      - run: pip install Pillow
 
       - name: Configure Android Project Dynamically
         env:
@@ -53,11 +65,16 @@ jobs:
             -keypass ronweb123 \
             -dname "CN=RonWeb, OU=Mobile, O=RonWebBuilder, L=Tech, S=State, C=IN"
 
-      - name: Build Release APK & AAB (R8 Minified & Resource Shrunk)
+      - name: Build Release APK & AAB (Fast & R8 Minified)
         working-directory: android-template
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease bundleRelease --no-daemon
+          ./gradlew assembleRelease bundleRelease \
+            --no-daemon \
+            --parallel \
+            --build-cache \
+            --configure-on-demand \
+            -Dorg.gradle.workers.max=4
 
       - name: Generate SHA-256 Checksums
         run: |
@@ -75,3 +92,4 @@ jobs:
           name: RonWeb-Release-Build-${{ github.run_number }}
           path: release-outputs/*
           retention-days: 14
+          
